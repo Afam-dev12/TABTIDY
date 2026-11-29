@@ -81,7 +81,7 @@ function renderTabs() {
         item.className = "tab-item";
 
         const favicon = tab.favIconUrl
-          ? `<img src="${escapeHTML(tab.favIconUrl)}" alt="" onerror="this.parentElement.textContent='T'">`
+          ? `<img class="tab-favicon-img" src="${escapeHTML(tab.favIconUrl)}" alt="">`
           : "T";
 
           item.innerHTML = `
@@ -105,6 +105,14 @@ function renderTabs() {
                 await chrome.tabs.update(tab.id, { active: true });
                 await chrome.windows.update(tab.windowId, { focused: true });
             });
+
+            const faviconImage = item.querySelector(".tab-favicon-img");
+
+            if (faviconImage) {
+                faviconImage.addEventListener("error", () => {
+                    faviconImage.parentElement.textContent = "T";
+                });
+            }
 
             tabsList.appendChild(item);
     });
@@ -196,7 +204,6 @@ async function loadSessions() {
     }
 }
 
-
 function renderSessions() {
     sessionsList.innerHTML = "";
 
@@ -246,50 +253,60 @@ function renderSessions() {
 sessionsList.addEventListener("click", async event => {
     const button = event.target.closest("[data-action]");
 
-  if (!session) return;
+    if (!button) return;
 
-if (button.dataset.action === "restore") {
-    let restoredCount = 0;
-    let failedCount = 0;
+    const session = savedSessions.find(
+        item => item.id === button.dataset.id
+    );
 
-    for (let i = 0; i < session.tabs.length; i++) {
-        const tab = session.tabs[i];
+    if (!session) return;
 
-        try {
-            await chrome.tabs.create({
-                url: tab.url,
-                active: restoredCount === 0
-            });
+    if (button.dataset.action === "restore") {
+        let restoredCount = 0;
+        let failedCount = 0;
 
-            restoredCount++;
+        for (const tab of session.tabs) {
+            try {
+                await chrome.tabs.create({
+                    url: tab.url,
+                    active: restoredCount === 0
+                });
 
-        } catch (error) {
-            failedCount++;
-            console.error("Could not restore:", tab.url, error);
+                restoredCount++;
+
+            } catch (error) {
+                failedCount++;
+                console.error("Could not restore:", tab.url, error);
+            }
+        }
+
+        showToast(
+            `${restoredCount} of ${session.tabs.length} tabs restored.`
+        );
+
+        if (failedCount > 0) {
+            console.error(`${failedCount} tabs failed to restore.`);
         }
     }
 
-    showToast(`${restoredCount} of ${session.tabs.length} tabs restored.`);
-}
+    if (button.dataset.action === "delete") {
+        const confirmed = confirm(
+            `Delete "${session.name}"?`
+        );
 
-if (button.dataset.action === "delete") {
-    const confirmed = confirm(
-        `Delete "${session.name}"?`
-    );
+        if (!confirmed) return;
 
-    if (!confirmed) return;
+        savedSessions = savedSessions.filter(
+            item => item.id !== session.id
+        );
 
-    savedSessions = savedSessions.filter(
-        item => item.id !== session.id
-    );
+        await chrome.storage.local.set({
+            savedSessions
+        });
 
-    await chrome.storage.local.set({
-        savedSessions
-    });
-
-    renderSessions();
-    showToast("Session deleted.");
-}
+        renderSessions();
+        showToast("Session deleted.");
+    }
 });
 
 removeDuplicatesBtn.addEventListener("click", async () => {
